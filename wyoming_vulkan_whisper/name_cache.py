@@ -56,6 +56,7 @@ class HassNameCache:
         self._context: Optional[RecognitionContext] = None
         self._updated: Optional[float] = None
         self._task: Optional[asyncio.Task] = None
+        self._retry_task: Optional[asyncio.Task] = None
 
         # Whether the previous attempt succeeded, so a broken Home Assistant is
         # reported once instead of on every utterance.
@@ -88,6 +89,42 @@ class HassNameCache:
         """
         await self._refresh()
         return self.has_names
+
+    def retry_until_loaded(
+        self,
+        initial_delay: float = 2.0,
+        max_delay: float = 60.0,
+    ) -> None:
+        """Keep retrying in the background, with backoff, until names load.
+
+        Used when the start-up fetch failed. Without it the first retry would
+        only come with the first utterance -- which then goes unbiased -- and a
+        Home Assistant that is merely still starting (or a proxy in front of it
+        answering 502 until it is) would look broken until someone spoke.
+        Stops on the first success; utterances keep refreshing as usual.
+        """
+        if (self._retry_task is not None) and (not self._retry_task.done()):
+            return
+
+        self._retry_task = asyncio.create_task(
+            self._retry_loop(initial_delay, max_delay)
+        )
+
+    async def _retry_loop(self, initial_delay: float, max_delay: float) -> None:
+        delay = initial_delay
+        while not self.has_names:
+            await asyncio.sleep(delay)
+            if self.has_names:
+                # An utterance's refresh got there first.
+                break
+
+            # Share the in-flight fetch with utterances instead of racing them.
+            self.schedule_refresh()
+            task = self._task
+            if task is not None:
+                await asyncio.shield(task)
+
+            delay = min(delay * 2, max_delay)
 
     async def wait_for_refresh(self) -> None:
         """Give an in-flight refresh a bounded chance to land."""
@@ -155,6 +192,14 @@ class HassNameCache:
 
             self._was_ok = False
             return
+
+        if not self._was_ok:
+            # The failure was warned about; say it is over, or the log reads as
+            # if names were never loaded.
+            _LOGGER.info(
+                "Loaded names from Home Assistant (%s total)",
+                len(context.all_names()),
+            )
 
         self._was_ok = True
         self._updated = time.monotonic()

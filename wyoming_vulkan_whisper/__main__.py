@@ -393,14 +393,16 @@ async def _load_names(args: argparse.Namespace) -> Optional["HassNameCache"]:
 
     # Fetch once now so the first utterance is biased too. Best effort: Home
     # Assistant may still be starting up, and that must not stop this server
-    # from serving. Every utterance retries.
+    # from serving. A failure is retried in the background with backoff, and
+    # every utterance retries as well.
     if await names.refresh():
         _LOGGER.info("Biasing toward names from %s", args.hass_api)
     else:
         _LOGGER.warning(
-            "No names loaded from %s yet; will retry on each utterance",
+            "No names loaded from %s yet; retrying in the background",
             args.hass_api,
         )
+        names.retry_until_loaded()
 
     return names
 
