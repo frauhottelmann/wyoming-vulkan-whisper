@@ -135,8 +135,37 @@ class HomeAssistant:
                     return await self._load(command)
         except HomeAssistantError:
             raise
+        except aiohttp.WSServerHandshakeError as exc:
+            raise HomeAssistantError(self._describe_handshake_error(exc)) from exc
         except Exception as exc:
             raise HomeAssistantError(f"Failed to load names: {exc}") from exc
+
+    def _describe_handshake_error(self, exc: aiohttp.WSServerHandshakeError) -> str:
+        """Say what a refused websocket upgrade most likely means.
+
+        The bare aiohttp message names only the status and the URL it ended up
+        at, which after a redirect is not the URL that was configured.
+        """
+        final_url = str(exc.request_info.url)
+        message = f"Websocket upgrade refused: HTTP {exc.status} from {final_url}"
+
+        if _as_http(final_url) != _as_http(self.websocket_api_url):
+            message += (
+                f" (redirected from {self.websocket_api_url}; point --hass-api at "
+                "the final address to skip the redirect)"
+            )
+
+        if exc.status in (502, 503, 504):
+            message += (
+                ". A reverse proxy answered for Home Assistant: either Home "
+                "Assistant is not up yet, or the proxy cannot reach it or does not "
+                "pass websocket upgrades through. Pointing --hass-api straight at "
+                "Home Assistant (http://<host>:8123/api) bypasses the proxy"
+            )
+        elif exc.status in (401, 403):
+            message += ". Check the token and any proxy access rules"
+
+        return message
 
     async def _authenticate(self, websocket: Any) -> None:
         msg = await websocket.receive_json()
@@ -282,6 +311,13 @@ class HomeAssistant:
             ),
         )
         return context
+
+
+def _as_http(url: str) -> str:
+    """The URL with ws/wss spelled http/https, which aiohttp may report either way."""
+    parsed = urlparse(url)
+    scheme = {"ws": "http", "wss": "https"}.get(parsed.scheme, parsed.scheme)
+    return urlunparse(parsed._replace(scheme=scheme))
 
 
 def _entity_names(entities: Iterable[_Entity]) -> List[str]:

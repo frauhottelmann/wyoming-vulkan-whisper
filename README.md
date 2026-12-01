@@ -205,6 +205,14 @@ In your own home:
    Assistant. Compare against a run without `--hass-token`. With the default
    `--hass-refresh-seconds 0`, a rename takes effect on the next command.
 
+If the start-up fetch fails, the server keeps serving and retries in the
+background (2 s, then doubling up to once a minute) until the names load, then
+logs `Loaded names from Home Assistant (N total)`. Point `--hass-api` straight at
+Home Assistant (`http://<ip>:8123/api`) rather than at a public address behind a
+reverse proxy: an `http://` address that redirects to `https://`, or a proxy that
+answers `502` while Home Assistant is still starting or does not pass websocket
+upgrades through, are the usual reasons the first fetch fails.
+
 ### Distil-Whisper models are not compatible
 
 Distil-Whisper checkpoints (`distil-small.en`, `distil-large-v3`, …) were

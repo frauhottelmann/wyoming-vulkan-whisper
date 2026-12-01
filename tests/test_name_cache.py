@@ -253,3 +253,56 @@ async def test_has_names_reflects_whether_a_fetch_succeeded():
     hass.fail = False
     await cache.refresh()
     assert cache.has_names
+
+
+# --- start-up retry -------------------------------------------------------
+
+
+async def test_a_failed_startup_fetch_is_retried_in_the_background():
+    hass = FakeHass(_names("Ecobee"))
+    hass.fail = True
+    cache = _cache(hass)
+    assert not await cache.refresh()
+
+    cache.retry_until_loaded(initial_delay=0.01, max_delay=0.02)
+    await asyncio.sleep(0.05)
+    assert not cache.has_names
+
+    hass.fail = False
+    for _ in range(50):
+        if cache.has_names:
+            break
+        await asyncio.sleep(0.01)
+
+    assert await cache.initial_prompt() == "Ecobee."
+
+    # Once names are in, the retrying stops.
+    calls = hass.calls
+    await asyncio.sleep(0.05)
+    assert hass.calls == calls
+
+
+async def test_retrying_backs_off():
+    hass = FakeHass()
+    hass.fail = True
+    cache = _cache(hass)
+
+    cache.retry_until_loaded(initial_delay=0.01, max_delay=1.0)
+    await asyncio.sleep(0.2)
+
+    # 0.01 + 0.02 + 0.04 + 0.08 = 0.15s: four tries, not twenty.
+    assert 2 <= hass.calls <= 5
+    cache._retry_task.cancel()  # pylint: disable=protected-access
+
+
+async def test_recovery_is_logged(caplog):
+    hass = FakeHass(_names("Ecobee"))
+    hass.fail = True
+    cache = _cache(hass)
+    await cache.refresh()
+
+    hass.fail = False
+    with caplog.at_level("INFO"):
+        await cache.refresh()
+
+    assert "Loaded names from Home Assistant" in caplog.text

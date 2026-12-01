@@ -319,3 +319,52 @@ def test_websocket_url_is_derived_from_the_api_url(api_url, expected):
 def test_a_non_http_url_is_rejected():
     with pytest.raises(ValueError):
         HomeAssistant(TOKEN, api_url="ftp://homeassistant.local/api")
+
+
+# --- refused upgrades -----------------------------------------------------
+
+
+async def _plain_server(handler) -> TestServer:
+    app = web.Application()
+    app.router.add_get("/api/websocket", handler)
+    server = TestServer(app)
+    await server.start_server()
+    return server
+
+
+async def test_a_proxy_502_is_explained():
+    async def bad_gateway(_request):
+        return web.Response(status=502)
+
+    server = await _plain_server(bad_gateway)
+    try:
+        hass = HomeAssistant(TOKEN, api_url=str(server.make_url("/api")))
+        with pytest.raises(HomeAssistantError, match="HTTP 502") as info:
+            await hass.get_context()
+
+        assert "reverse proxy" in str(info.value)
+        assert "redirected" not in str(info.value)
+    finally:
+        await server.close()
+
+
+async def test_a_redirect_is_followed_and_named_when_the_upgrade_fails():
+    async def bad_gateway(_request):
+        return web.Response(status=502)
+
+    target = await _plain_server(bad_gateway)
+
+    async def redirect(_request):
+        raise web.HTTPMovedPermanently(str(target.make_url("/api/websocket")))
+
+    app = web.Application()
+    app.router.add_get("/api/websocket", redirect)
+    origin = TestServer(app)
+    await origin.start_server()
+    try:
+        hass = HomeAssistant(TOKEN, api_url=str(origin.make_url("/api")))
+        with pytest.raises(HomeAssistantError, match="redirected from"):
+            await hass.get_context()
+    finally:
+        await origin.close()
+        await target.close()
