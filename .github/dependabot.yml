@@ -1,5 +1,6 @@
 # Dependabot opens pull requests for outdated dependencies once a week.
 # Related updates are grouped so each ecosystem produces at most one PR per run.
+# New PRs are assigned to frauhottelmann.
 version: 2
 updates:
   # Python dependencies from pyproject.toml.
@@ -7,6 +8,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    assignees:
+      - "frauhottelmann"
     groups:
       python:
         patterns:
@@ -17,6 +20,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    assignees:
+      - "frauhottelmann"
     groups:
       actions:
         patterns:
@@ -27,6 +32,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    assignees:
+      - "frauhottelmann"
     ignore:
       # Stay on LTS releases: skip interim releases such as 26.10, which
       # Dependabot sees as minor bumps of 26.04.
