@@ -161,6 +161,26 @@ async def _utterance(handler: Handler, chunks: int = 3, pace: float = 0.0) -> No
     await handler.handle_event(AudioStop().event())
 
 
+async def test_the_configured_language_is_used_without_a_transcribe_event():
+    # Transcribe is optional in the Wyoming protocol; without it the transcriber
+    # must still get --language instead of auto-detecting.
+    transcriber = FakeTranscriber()
+    handler = _handler(transcriber)
+    handler._loader.preferred_language = "de"
+
+    for _ in range(2):
+        await handler.handle_event(AudioStart(rate=RATE, width=2, channels=1).event())
+        await handler.handle_event(
+            AudioChunk(audio=b"\x00\x00" * 160, rate=RATE, width=2, channels=1).event()
+        )
+        await handler.handle_event(AudioStop().event())
+
+    # A client that does send one still wins.
+    await _utterance(handler)
+
+    assert [call["language"] for call in transcriber.calls] == ["de", "de", "en"]
+
+
 # --- the prompt that reaches the transcriber ------------------------------
 
 
